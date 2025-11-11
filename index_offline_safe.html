@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NFC×フィッシング啓発 クーポン連動モック（オフライン・SAFE版）</title>
+  <style>
+    :root{--bg:#f8fafc;--text:#0f172a;--muted:#475569;--card:#ffffff;--border:#e2e8f0;--accent:#2563eb;--accent2:#16a34a;}
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;}
+    .container{max-width:960px;margin:0 auto;padding:24px;}
+    header,footer{background:#fff7;backdrop-filter:saturate(1.5) blur(6px);position:sticky;top:0;border-bottom:1px solid var(--border);z-index:10}
+    header .inner, footer .inner{max-width:1100px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between}
+    .badge{display:inline-block;background:#2563eb;color:#fff;border-radius:999px;padding:2px 8px;font-size:10px}
+    .title{font-weight:700}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 2px 6px rgba(15,23,42,.04);}
+    .grid{display:grid;gap:12px}
+    @media (min-width: 768px){.grid.cols-3{grid-template-columns:repeat(3,1fr)}}
+    button{cursor:pointer;border-radius:12px;border:1px solid var(--border);background:#fff;padding:10px 14px;font-weight:600}
+    button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+    button.primary:hover{filter:brightness(0.95)}
+    button.green{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+    .muted{color:var(--muted);font-size:14px}
+    .small{font-size:12px;color:#64748b}
+    .pill{display:inline-block;background:#eef2f7;border:1px solid var(--border);border-radius:10px;padding:4px 8px;margin-right:6px}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    input[type="text"], input[type="email"]{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:12px}
+    .error{color:#dc2626;font-size:12px}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace}
+    .fixedpanel{position:fixed;right:16px;bottom:16px;width:320px;background:#fff;border:1px solid var(--border);border-radius:16px;padding:12px;box-shadow:0 6px 20px rgba(15,23,42,.15);}
+    ul{margin:8px 0 0 18px}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="inner">
+      <div class="row">
+        <span class="badge">県警 公式</span>
+        <div class="title">フィッシング対策ミニ講座</div>
+      </div>
+      <div><button id="btn-admin" class="small">管理ミニビュー</button></div>
+    </div>
+  </header>
+
+  <main class="container" id="app"></main>
+
+  <footer>
+    <div class="inner small">共催：〇〇カード株式会社 / 〇〇県警察　本モックは提案用の疑似画面です。入力は保存されません。</div>
+  </footer>
+
+  <script>
+  (function(){
+    // --- util ---
+    var qs = new URLSearchParams(location.search || '');
+    var src = qs.get('src') || 'event';
+    var lot = qs.get('lot') || 'A';
+    function el(html){ var t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+    function mount(root, node){ root.innerHTML=''; root.appendChild(node); }
+    function seededCode(seed){
+      try{
+        var base = btoa(seed).replace(/[^A-Z0-9]/gi,'').slice(0,8).toUpperCase();
+        return base.slice(0,4)+'-'+base.slice(4,8);
+      }catch(e){ return 'SAFE-2025'; }
+    }
+    function saveOnce(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+    function readOnce(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+
+    // --- state ---
+    var step = 'LANDING';
+    var score = 0;
+    var gateMode = 'password'; // password/email/line
+    var adminOpen = false;
+
+    var root = document.getElementById('app');
+    var btnAdmin = document.getElementById('btn-admin');
+    btnAdmin.addEventListener('click', function(){ adminOpen=!adminOpen; render(); });
+
+    if(readOnce('phish_demo_done')) step = 'GATE';
+
+    function render(){
+      var panel = adminOpen ? adminPanel() : null;
+      if(step==='LANDING') return mount(root, landing(panel));
+      if(step==='LESSON') return mount(root, lesson(panel));
+      if(step==='QUIZ') return mount(root, quiz(panel));
+      if(step==='GATE') return mount(root, gate(panel));
+      if(step==='COUPON') return mount(root, coupon(panel));
+      if(step==='SURVEY') return mount(root, survey(panel));
+    }
+
+    function landing(panel){
+      var node = el(
+        '<div>' +
+          '<h1>30秒で『見抜く力』チェック → クーポンGET</h1>' +
+          '<p class="muted">最新の手口を知って、だまされない。学んだ方に特典をお渡しします。</p>' +
+          '<div class="grid cols-3">' +
+            '<div class="card"><div class="title small">1. 知る</div><div class="small">実例を見て注意点を学ぶ</div></div>' +
+            '<div class="card"><div class="title small">2. 試す</div><div class="small">3問クイズで見抜けるかチェック</div></div>' +
+            '<div class="card"><div class="title small">3. 受け取る</div><div class="small">合言葉 or 連絡先登録でクーポン表示</div></div>' +
+          '</div>' +
+          '<div class="row muted"><span class="pill">流入: ' + src + '</span><span class="pill">ロット: ' + lot + '</span></div>' +
+          '<button id="start" class="primary">開始する（約30秒）</button>' +
+          '<p class="small">※本画面は啓発用の疑似体験です。個人情報の入力は任意です。</p>' +
+        '</div>'
+      );
+      node.querySelector('#start').addEventListener('click', function(){ step='LESSON'; render(); });
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function lesson(panel){
+      var node = el(
+        '<div class="card">' +
+          '<div class="title">実例：『【重要】アカウントが凍結されました』</div>' +
+          '<ul class="small">' +
+            '<li>送信元ドメインが公式と“よく似た別物”（official-secure → off1cial-secure）</li>' +
+            '<li>緊急性をあおる文言（今すぐ / 24時間以内 / アカウント停止）</li>' +
+            '<li>リンク先が公式ドメインでない（短縮URLのみ提示 など）</li>' +
+          '</ul>' +
+          '<div class="card small" style="background:#fffbeb;border-color:#fde68a;margin-top:8px">ポイント：<b>慌てて押さない</b> / <b>公式アプリ・公式サイトから確認</b> / 不明なら<b>カード裏面の連絡先</b>へ。</div>' +
+          '<div style="margin-top:10px"><button id="toQuiz" class="primary">3問クイズへ</button></div>' +
+        '</div>'
+      );
+      node.querySelector('#toQuiz').addEventListener('click', function(){ step='QUIZ'; render(); });
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function quiz(panel){
+      var qs = [
+        {k:'q1', q:'送信元ドメインが official-secure ではなく off1cial-secure。これは？', a:['問題なし','要注意'], correct:1},
+        {k:'q2', q:'「24時間以内に停止」の文言。これは？', a:['要注意','問題なし'], correct:0},
+        {k:'q3', q:'リンクが短縮URLのみ。確認すべきは？', a:['クリックしてログイン','公式アプリ/サイトから状況確認'], correct:1}
+      ];
+      var node = el(
+        '<div class="card">' +
+          '<div class="title small">3問クイズ</div>' +
+          '<div id="qs"></div>' +
+          '<div class="row" style="justify-content:space-between;margin-top:8px">' +
+            '<div class="small">※2問以上正解でクーポン獲得</div>' +
+            '<button id="submit" class="primary">結果へ</button>' +
+          '</div>' +
+          '<div id="err" class="error"></div>' +
+        '</div>'
+      );
+      var wrap = node.querySelector('#qs');
+      qs.forEach(function(item, idx){
+        var row = el(
+          '<div class="small" style="margin-top:8px">' +
+            '<div class="title small">Q' + (idx+1) + '. ' + item.q + '</div>' +
+            '<div class="row">' +
+              item.a.map(function(label,i){ return '<label class="row" style="border:1px solid var(--border);padding:8px 10px;border-radius:12px"><input type="radio" name="' + item.k + '" value="' + i + '"><span>' + label + '</span></label>'; }).join('') +
+            '</div>' +
+          '</div>'
+        );
+        wrap.appendChild(row);
+      });
+      node.querySelector('#submit').addEventListener('click', function(){
+        var answered = 0; score = 0;
+        qs.forEach(function(item){
+          var checked = node.querySelector('input[name="' + item.k + '"]:checked');
+          var v = checked ? checked.value : undefined;
+          if(v!==undefined){ answered++; if(Number(v)===item.correct) score++; }
+        });
+        if(answered<qs.length){ node.querySelector('#err').textContent='未回答があります'; return; }
+        step='GATE'; render();
+      });
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function gate(panel){
+      var completed = score>=2;
+      var node = el(
+        '<div class="card">' +
+          '<div class="title small">クーポン受け取り</div>' +
+          '<div class="small">正解数：<b>' + score + '</b> / 3</div>' +
+          '<div class="row small" style="margin:6px 0">' +
+            '<button data-mode="password" class="' + (gateMode==='password'?'primary':'') + '">合言葉</button>' +
+            '<button data-mode="email" class="' + (gateMode==='email'?'primary':'') + '">メール受け取り</button>' +
+            '<button data-mode="line" class="' + (gateMode==='line'?'primary':'') + '">LINE受け取り</button>' +
+          '</div>' +
+          '<div id="area"></div>' +
+          '<div id="err" class="error"></div>' +
+        '</div>'
+      );
+      node.querySelectorAll('button[data-mode]').forEach(function(b){ b.addEventListener('click', function(){ gateMode=b.getAttribute('data-mode'); render(); }); });
+      var area = node.querySelector('#area');
+      if(gateMode==='password'){
+        area.appendChild(el(
+          '<div>' +
+            '<label class="small">合言葉を入力（配布カード記載のキーワード）</label>' +
+            '<input id="pw" type="text" placeholder="例：STOP詐欺" />' +
+            '<div style="margin-top:8px"><button id="ok" class="primary">表示する</button></div>' +
+          '</div>'
+        ));
+        area.querySelector('#ok').addEventListener('click', function(){
+          var pw = (area.querySelector('#pw').value||'').trim().toUpperCase();
+          if(!completed){ node.querySelector('#err').textContent='まずクイズを2問以上正解してください'; return; }
+          // SAFE: accept only ASCII keyword "STOPSAGI" to avoid unicode issues in code paths
+          if(pw==='STOPSAGI'){ saveOnce('phish_demo_done','1'); step='COUPON'; render(); }
+          else node.querySelector('#err').textContent='合言葉が違います（ヒント：STOP◯◯）';
+        });
+      } else if(gateMode==='email'){
+        area.appendChild(el(
+          '<div>' +
+            '<label class="small">クーポンを受け取るメールアドレス</label>' +
+            '<input id="em" type="email" placeholder="you@example.com" />' +
+            '<label class="small"><input id="okc" type="checkbox"> 同意します（啓発施策の効果測定）</label>' +
+            '<div style="margin-top:8px"><button id="ok" class="primary">メールで受け取る（疑似）</button></div>' +
+          '</div>'
+        ));
+        area.querySelector('#ok').addEventListener('click', function(){
+          var em = (area.querySelector('#em').value||''); var okc = area.querySelector('#okc').checked;
+          if(!completed){ node.querySelector('#err').textContent='まずクイズを2問以上正解してください'; return; }
+          if(em.indexOf('@')===-1){ node.querySelector('#err').textContent='メール形式が正しくありません'; return; }
+          if(!okc){ node.querySelector('#err').textContent='同意にチェックしてください'; return; }
+          saveOnce('phish_demo_done','1'); step='COUPON'; render();
+        });
+      } else {
+        area.appendChild(el(
+          '<div class="small">' +
+            '下のボタンから友だち追加（疑似）。追加後トークでクーポンが届きます。' +
+            '<div style="margin-top:8px"><button id="ok" class="green">LINEで受け取る（疑似）</button></div>' +
+          '</div>'
+        ));
+        area.querySelector('#ok').addEventListener('click', function(){
+          if(!completed){ node.querySelector('#err').textContent='まずクイズを2問以上正解してください'; return; }
+          saveOnce('phish_demo_done','1'); step='COUPON'; render();
+        });
+      }
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function coupon(panel){
+      var today = new Date(); var until = new Date(); until.setDate(today.getDate()+30);
+      var code = seededCode(src+'-'+lot+'-'+score+'-ok');
+      var node = el(
+        '<div>' +
+          '<div class="card">' +
+            '<div class="title small">クーポンを表示中</div>' +
+            '<div class="mono" style="font-size:28px;font-weight:800;letter-spacing:2px">' + code + '</div>' +
+            '<div class="small">有効期限：' + until.toLocaleDateString() + ' / 利用回数：1回限り</div>' +
+            '<div class="small">トラッキング：src=' + src + ', lot=' + lot + '</div>' +
+            '<div class="card small" style="margin-top:8px">店舗様向け：このコードをレジで消込してください（実運用では外部クーポン管理システムと連携）。</div>' +
+            '<div style="margin-top:8px"><button id="survey">アンケート（任意）</button></div>' +
+          '</div>' +
+          '<div class="card" style="margin-top:12px">' +
+            '<div class="title small">利用上の注意</div>' +
+            '<ul class="small">' +
+              '<li>本クーポンは提案用デモです。</li>' +
+              '<li>1会計1回限り。ほかの割引・特典と併用不可（例）。</li>' +
+              '<li>不正取得防止のため、表示後はスクリーンショット無効化（実運用）を推奨。</li>' +
+            '</ul>' +
+          '</div>' +
+        '</div>'
+      );
+      node.querySelector('#survey').addEventListener('click', function(){ step='SURVEY'; render(); });
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function survey(panel){
+      var node = el(
+        '<div class="card">' +
+          '<div class="title small">簡単アンケート（任意）</div>' +
+          '<p class="small">体験の分かりやすさを教えてください（提案用のダミー）。</p>' +
+          '<div class="row" id="rates"></div>' +
+          '<div style="margin-top:8px"><button id="back" class="primary">送信（疑似）</button></div>' +
+        '</div>'
+      );
+      var rates = node.querySelector('#rates');
+      [1,2,3,4,5].forEach(function(n){
+        var b = el('<button>'+n+'</button>');
+        b.addEventListener('click', function(){});
+        rates.appendChild(b);
+      });
+      node.querySelector('#back').addEventListener('click', function(){ step='COUPON'; render(); });
+      if(panel) node.appendChild(panel);
+      return node;
+    }
+
+    function adminPanel(){
+      var completed = score>=2;
+      var code = seededCode(src+'-'+lot+'-'+score+'-'+(completed?'ok':'no'));
+      var node = el(
+        '<div class="fixedpanel small">' +
+          '<div class="title small">管理ミニビュー（提案用）</div>' +
+          '<div class="grid" style="grid-template-columns:repeat(2,1fr);gap:8px;margin-top:6px">' +
+            info('流入src', src) + info('ロット', lot) + info('クイズ得点', score+'/3') + info('合格', (completed?'YES':'NO')) + info('受取通過', (readOnce('phish_demo_done')?'YES':'NO')) + info('生成コード', code) +
+          '</div>' +
+          '<div class="card small" style="margin-top:8px">実運用では、ここを外部のクーポン管理（消込/集計）に置換します。</div>' +
+        '</div>'
+      );
+      return node;
+    }
+    function info(label, value){ return '<div class="card"><div class="small" style="color:#64748b">' + label + '</div><div class="mono">' + value + '</div></div>'; }
+
+    // init
+    render();
+  })();
+  </script>
+</body>
+</html>
